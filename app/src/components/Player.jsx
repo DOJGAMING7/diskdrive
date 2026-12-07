@@ -185,7 +185,7 @@ export default function Player({ item, queue=[], onClose, onProgress, onSelect, 
           setErr('Re-resolving link…')
           setLoading(true)
           const fresh = isDiskwala
-            ? await resolveDiskwalaLink(currentItem.sourceUrl)
+            ? await resolveDiskwalaLink(currentItem.sourceUrl, { serverUrl: resolverUrl, resolverKey })
             : await resolveTeraboxLink(currentItem.sourceUrl, { teraboxCookie, serverUrl: resolverUrl, resolverKey, resolverMode: resolverUrl ? 'server' : 'device' })
           if (stale()) return
           setLoading(false)
@@ -215,7 +215,7 @@ export default function Player({ item, queue=[], onClose, onProgress, onSelect, 
             try {
               setErr(`Refreshing ${isDiskwala ? 'DiskWala' : 'Terabox'} link and retrying…`)
               const fresh = isDiskwala
-                ? await resolveDiskwalaLink(currentItem.sourceUrl)
+                ? await resolveDiskwalaLink(currentItem.sourceUrl, { serverUrl: resolverUrl, resolverKey })
                 : await resolveTeraboxLink(currentItem.sourceUrl, { teraboxCookie, serverUrl: resolverUrl, resolverKey, resolverMode: resolverUrl ? 'server' : 'device' })
               if (stale()) return
               const next = { ...currentItem, ...fresh }

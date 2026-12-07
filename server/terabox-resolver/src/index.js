@@ -146,6 +146,68 @@ export default {
       }
     }
 
+    if (request.method === "POST" && (url.pathname === "/v1/diskwala/resolve" || url.pathname === "/diskwala/resolve")) {
+      const body = await parseBody(request);
+      const requiredSecret = String(env.RESOLVER_SECRET || "").trim();
+      if (requiredSecret) {
+        const got = String(request.headers.get("x-resolver-key") || request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "").trim();
+        if (got !== requiredSecret) return unauthorized(request, env);
+      }
+      const inputUrl = String(body.url || body.link || "").trim();
+      if (!inputUrl) return json({ ok: false, error: "missing_url", message: "Missing url" }, 400, request, env);
+      let isDiskwala = false;
+      try {
+        const h = new URL(inputUrl).hostname.toLowerCase();
+        isDiskwala = h.endsWith("diskwala.com") || h.endsWith("diskwala.in");
+      } catch { isDiskwala = false; }
+      if (!isDiskwala) return json({ ok: false, error: "invalid_link", message: "Not a DiskWala link" }, 400, request, env);
+      const apiToken = String(env.DISKWALA_API_TOKEN || "").trim();
+      if (!apiToken) return json({ ok: false, error: "resolver_not_configured", message: "DISKWALA_API_TOKEN secret missing." }, 500, request, env);
+      const apiBase = String(env.DISKWALA_API_BASE || "https://disk-api.apipanel.in").trim().replace(/\/+$/, "");
+      try {
+        const upstream = await fetch(`${apiBase}/?url=${encodeURIComponent(inputUrl)}`, {
+          headers: { Authorization: `Bearer ${apiToken}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(90000),
+        });
+        const text = await upstream.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch { data = null; }
+        const upstreamMsg = String(data?.message || data?.error?.message || data?.detail || (typeof data === "string" ? data : "") || text || "").trim().slice(0, 300);
+        if (!upstream.ok) {
+          if (upstream.status === 402) return json({ ok: false, error: "upstream_unavailable", message: `DiskWala API deployment disabled (402): ${upstreamMsg.slice(0, 160)}` }, 503, request, env);
+          if (upstream.status === 401 || upstream.status === 403) return json({ ok: false, error: "upstream_auth_failed", message: `DiskWala API token rejected (HTTP ${upstream.status})` }, 502, request, env);
+          if (upstream.status === 429) return json({ ok: false, error: "rate_limited", message: upstreamMsg || "DiskWala API rate limited" }, 429, request, env);
+          if (upstream.status === 404) return json({ ok: false, error: "not_found", message: upstreamMsg || "No downloadable files for this link" }, 404, request, env);
+          return json({ ok: false, error: "resolve_failed", message: upstreamMsg || `DiskWala API HTTP ${upstream.status}` }, 502, request, env);
+        }
+        const files = Array.isArray(data) ? data : (Array.isArray(data?.files) ? data.files : []);
+        const file = files.find((f) => f?.stream_url || f?.download_url) || files[0] || null;
+        if (!file) return json({ ok: false, error: "not_found", message: "No downloadable files for this link" }, 404, request, env);
+        const streamUrl = String(file.stream_url || "").trim();
+        const downloadUrl = String(file.download_url || "").trim();
+        const name = String(file.file_name || file.name || "DiskWala file").trim();
+        return json({
+          ok: true,
+          provider: "diskwala",
+          name,
+          title: name.replace(/\.[^.]+$/, ""),
+          size: Number(file.sizebytes || file.sizeBytes || 0) || 0,
+          sizeHuman: String(file.size || ""),
+          mime: String(file.file_type || file.mime || ""),
+          extension: String(file.extension || ""),
+          thumb: String(file.thumb_url || file.thumbnail || ""),
+          streamUrl,
+          downloadUrl,
+          directUrl: downloadUrl || streamUrl,
+          src: streamUrl || downloadUrl,
+          sourceUrl: inputUrl,
+          note: "Resolved via APIPanel DiskWala API (pre-signed links expire, re-resolve for fresh ones)",
+        }, 200, request, env);
+      } catch (e) {
+        return json({ ok: false, error: "resolve_failed", message: String(e?.message || e).slice(0, 500) }, 502, request, env);
+      }
+    }
+
     return json({ ok: false, error: "not_found" }, 404, request, env);
   },
 };

@@ -91,10 +91,10 @@ export default function App() {
       resolveItem: async (job) => {
         if (!job.sourceUrl) throw new Error('No source URL to re-resolve')
         const cfg = teraboxCfg.current
-        if (job.provider === 'DISKWALA' || isDiskwalaUrl(job.sourceUrl)) {
-          return resolveDiskwalaLink(job.sourceUrl)
-        }
         const st = stateRef.current?.settings || {}
+        if (job.provider === 'DISKWALA' || isDiskwalaUrl(job.sourceUrl)) {
+          return resolveDiskwalaLink(job.sourceUrl, { serverUrl: st.resolverUrl || st.serverUrl || '', resolverKey: st.resolverKey || '' })
+        }
         const r = await resolveTeraboxLink(job.sourceUrl, {
           teraboxCookie: cfg.teraboxCookie || st.teraboxCookie || '',
           serverUrl: st.resolverUrl || st.serverUrl || '',

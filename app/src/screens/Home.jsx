@@ -87,7 +87,7 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
       setProgress(p => ({ ...p, done: i, current: filtered.length===1 ? `Resolving ${pName} link…` : `Resolving ${i + 1}/${filtered.length}: ${label.slice(0, 45)}` }))
       try {
         const media = job.provider === 'DISKWALA'
-          ? await resolveDiskwalaLink(job.url, { signal: ctrl.signal, timeoutMs: 15000 })
+          ? await resolveDiskwalaLink(job.url, { signal: ctrl.signal, timeoutMs: 15000, serverUrl: state.settings?.resolverUrl || state.settings?.serverUrl || '', resolverKey: state.settings?.resolverKey || '' })
           : await resolveTeraboxLink(job.url, {
               teraboxCookie: state.settings?.teraboxCookie || '',
               serverUrl: state.settings?.resolverUrl || state.settings?.serverUrl || '',
