@@ -100,13 +100,11 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
     setTeraboxChecking(true)
     setTeraboxStatus(null)
     try {
-      const { resolveTeraboxLink } = await import('../lib/terabox.js')
-      const testUrl = 'https://1024terabox.com/s/1dDWl5i567Ih1tlp6WWF60A'
-      const r = await resolveTeraboxLink(testUrl, { teraboxCookie: cookie })
-      const ok = !!(r?.directUrl || r?.src)
-      const status = { ok, msg: ok ? `On-device resolve OK (${String(r?.name||'file').slice(0,40)})` : 'Resolved but no direct link' }
+      const { verifyTeraboxCookie } = await import('../lib/terabox.js')
+      const res = await verifyTeraboxCookie(cookie)
+      const status = { ok: !!res?.ok, msg: res?.msg || (res?.ok ? 'Cookie valid' : 'Cookie check failed') }
       setTeraboxStatus(status)
-      await pushTeraboxLog({ action: 'test', ok, msg: status.msg })
+      await pushTeraboxLog({ action: 'test', ok: status.ok, msg: status.msg })
       return status
     } catch (e) {
       const msg = String(e?.message || e)
@@ -130,9 +128,9 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
       const cookie = String(state.settings?.teraboxCookie || '').trim()
       if (!cookie) out.terabox = { ok:false, msg:'NDUS not set' }
       else {
-        const { resolveTeraboxLink } = await import('../lib/terabox.js')
-        const r = await resolveTeraboxLink('https://1024terabox.com/s/1dDWl5i567Ih1tlp6WWF60A', { teraboxCookie: cookie })
-        out.terabox = { ok: !!(r?.directUrl||r?.src), msg: `OK ${Math.round(performance.now()-tr)}ms` }
+        const { verifyTeraboxCookie } = await import('../lib/terabox.js')
+        const r = await verifyTeraboxCookie(cookie)
+        out.terabox = { ok: !!r?.ok, msg: `${r?.ok ? 'OK' : 'Failed'} ${Math.round(performance.now()-tr)}ms` }
       }
     } catch (e) { out.terabox = { ok:false, msg: `Failed ${Math.round(performance.now()-tr)}ms` } }
     const tu = performance.now()

@@ -1,7 +1,19 @@
 import { withTimeout } from './async.js'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 
-const UA = 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+
+const VIDEO_EXT_RE = /\.(mp4|mkv|webm|mov|avi|m4v|flv|3gp|ts|m3u8)$/i
+
+function pickVideoFile(files = []) {
+  if (!Array.isArray(files) || !files.length) return null
+  const videos = files.filter(f => {
+    const name = String(f?.server_filename || f?.filename || f?.name || '')
+    return Number(f?.category) === 1 || VIDEO_EXT_RE.test(name)
+  })
+  if (!videos.length) return files[0]
+  return videos.slice().sort((a, b) => (Number(b?.size) || 0) - (Number(a?.size) || 0))[0]
+}
 
 function isNetworkError(e) {
   const m = String(e?.message || e || '').toLowerCase()
@@ -213,7 +225,7 @@ async function collectFiles(surl, jsToken, cookie, entries, host='www.terabox.co
 
 async function getSharedDownload(file, info, cookie, host='www.terabox.com', surl='', { signal } = {}) {
   const { sign, timestamp, shareid, uk, seckey } = info || {}
-  if (!sign || !timestamp || !shareid || !uk || !file?.fs_id) return null
+  if (!sign || !timestamp || !shareid || uk === undefined || uk === '' || !file?.fs_id) return null
   const params = new URLSearchParams({ sign, timestamp, clienttype: '0', web: '1', app_id: '250528', channel: 'dubox' })
   const body = new URLSearchParams({
     encrypt: '0',
@@ -265,14 +277,20 @@ async function resolveViaShareApi(url, cookie, { signal, info: infoArg } = {}) {
         }
         if (errno !== 0) { errs.push(`list:${host}:${cand}:errno=${errno}`); if (isCookieError(errno)) throw new Error(`Terabox cookie/auth failed (errno=${errno}). Update NDUS in Settings.`); continue }
         const files = await collectFiles(cand, info.jsToken, cookie, Array.isArray(data?.list) ? data.list : [], host, { signal })
-        const file = files[0]
+        const file = pickVideoFile(files)
         if (!file) { errs.push(`list:${host}:${cand}:no-files`); continue }
+
+        const mergedInfo = {
+          ...info,
+          shareid: info.shareid || String(data?.share_id || data?.shareid || ''),
+          uk: (info.uk && info.uk !== '0') ? info.uk : String(data?.uk || data?.share_uk || info.uk || ''),
+        }
 
         if (String(file?.dlink || '').trim()) return mapResult(file, url, `Resolved via ${host}/share/list`)
 
         for (const dlHost of [...new Set([host, 'dm.terabox.app', 'www.terabox.com'])].slice(0, 3)) {
           try {
-            const dl = await getSharedDownload(file, info, cookie, dlHost, cand, { signal })
+            const dl = await getSharedDownload(file, mergedInfo, cookie, dlHost, cand, { signal })
             if (dl?.dlink) return mapResult(dl, url, `Resolved via ${dlHost}/api/sharedownload`)
             if (dl?.errno && dl.errno !== 0) { errs.push(`sharedownload:${dlHost}:errno=${dl.errno}`); if (isCookieError(dl.errno)) throw new Error(`Terabox cookie/auth failed (errno=${dl.errno}). Update NDUS in Settings.`) }
             else if (dl?.nodlink) errs.push(`sharedownload:${dlHost}:no-dlink`)
@@ -327,10 +345,15 @@ async function resolveViaDm(url, cookie, info, { signal } = {}) {
           }
         }
         await walk(Array.isArray(data?.list) ? data.list : [])
-        const file = out[0]
+        const file = pickVideoFile(out)
         if (!file) { errs.push(`${host}:${shorturl}:no-files`); continue }
         if (String(file?.dlink || '').trim()) return mapResult(file, url, `Resolved via ${host}`)
-        const dl = await getSharedDownload(file, info, cookie, host, shorturl, { signal }).catch(() => null)
+        const mergedInfo = {
+          ...info,
+          shareid: info.shareid || String(data?.share_id || data?.shareid || ''),
+          uk: (info.uk && info.uk !== '0') ? info.uk : String(data?.uk || data?.share_uk || info.uk || ''),
+        }
+        const dl = await getSharedDownload(file, mergedInfo, cookie, host, shorturl, { signal }).catch(() => null)
         if (dl?.dlink) return mapResult(dl, url, `Resolved via ${host}/api/sharedownload`)
         errs.push(`${host}:${shorturl}:no-dlink`)
       } catch (e) {
@@ -364,11 +387,49 @@ export async function resolveViaPublicProxy(url, { signal } = {}) {
   throw new Error(errs.join('; ') || 'proxy failed')
 }
 
+export async function verifyTeraboxCookie(cookieInput = '', { signal, timeoutMs = 10000 } = {}) {
+  const cookie = normalizeTeraboxCookie(cookieInput)
+  if (!cookie) return { ok: false, valid: false, msg: 'Add NDUS/cookie first' }
+  const hosts = ['www.terabox.com', 'www.1024terabox.com']
+  let lastErr = ''
+  for (const host of hosts) {
+    try {
+      const data = await fetchJson(`https://${host}/api/check/login`, {
+        headers: buildHeaders(cookie, `https://${host}/`),
+        timeoutMs,
+        signal,
+      })
+      if (data && !data._nonJson) {
+        if (Number(data.errno) === 0 && (data.uk || data.login_status === 1 || data.is_login)) {
+          return { ok: true, valid: true, msg: `Cookie valid (uk: ${data.uk || 'ok'})` }
+        }
+        if (isCookieError(data.errno)) {
+          return { ok: false, valid: false, msg: `Cookie expired or invalid (errno=${data.errno})` }
+        }
+      }
+      const uinfo = await fetchJson(`https://${host}/rest/2.0/xpan/nas?method=uinfo`, {
+        headers: buildHeaders(cookie, `https://${host}/`),
+        timeoutMs,
+        signal,
+      })
+      if (uinfo && !uinfo._nonJson && (uinfo.uk || uinfo.baidu_name || uinfo.terabox_name)) {
+        return { ok: true, valid: true, msg: `Cookie valid (${uinfo.terabox_name || uinfo.baidu_name || uinfo.uk})` }
+      }
+      if (uinfo && isCookieError(uinfo.errno)) {
+        return { ok: false, valid: false, msg: `Cookie expired or invalid (errno=${uinfo.errno})` }
+      }
+      lastErr = `Unexpected response from ${host}`
+    } catch (e) {
+      lastErr = String(e?.message || e).slice(0, 80)
+    }
+  }
+  return { ok: false, valid: false, msg: lastErr || 'Could not verify cookie' }
+}
+
 export async function resolveTeraboxDirect(url, { cookie='', ndus='', signal, timeoutMs=25000 } = {}) {
   const input = String(url || '').trim()
   if (!isTeraboxUrl(input)) throw new Error('Not a valid Terabox link.')
   const normalizedCookie = normalizeTeraboxCookie(cookie || ndus)
-  if (!normalizedCookie) throw new Error('Terabox NDUS/cookie missing. Add it in Settings (device-only).')
 
   const ctrl = new AbortController()
   const outerAbort = () => ctrl.abort(signal?.reason || new Error('Aborted'))
@@ -382,30 +443,36 @@ export async function resolveTeraboxDirect(url, { cookie='', ndus='', signal, ti
   try {
     const debug = []
     let shareNetFail = false
-    const parsed = parseSurl(input)
-    const info = await getSharePageInfo(parsed.shareUrl, normalizedCookie, parsed.hosts, { signal: s }).catch(() => ({ jsToken:'', sign:'', timestamp:'', shareid:'', uk:'' }))
+    let cookieAuthFail = !normalizedCookie
 
-    try {
-      const r = await resolveViaShareApi(input, normalizedCookie, { signal: s, info })
-      if (r?.directUrl) return r
-      debug.push('share:no-dlink')
-    } catch (e) {
-      const msg = String(e?.message || e).slice(0, 160)
-      debug.push(`share:${msg}`)
-      if (isCookieError(0, e?.message)) throw e
-      if (isNetworkError(e)) shareNetFail = true
-    }
+    if (normalizedCookie) {
+      const parsed = parseSurl(input)
+      const info = await getSharePageInfo(parsed.shareUrl, normalizedCookie, parsed.hosts, { signal: s }).catch(() => ({ jsToken:'', sign:'', timestamp:'', shareid:'', uk:'' }))
 
-    if (!s.aborted) {
       try {
-        const r = await resolveViaDm(input, normalizedCookie, info, { signal: s })
+        const r = await resolveViaShareApi(input, normalizedCookie, { signal: s, info })
         if (r?.directUrl) return r
-        debug.push('dm:no-dlink')
+        debug.push('share:no-dlink')
       } catch (e) {
-        debug.push(`dm:${String(e?.message || e).slice(0, 160)}`)
-        if (isCookieError(0, e?.message)) throw e
+        const msg = String(e?.message || e).slice(0, 160)
+        debug.push(`share:${msg}`)
+        if (isCookieError(0, e?.message)) cookieAuthFail = true
         if (isNetworkError(e)) shareNetFail = true
       }
+
+      if (!s.aborted && !cookieAuthFail) {
+        try {
+          const r = await resolveViaDm(input, normalizedCookie, info, { signal: s })
+          if (r?.directUrl) return r
+          debug.push('dm:no-dlink')
+        } catch (e) {
+          debug.push(`dm:${String(e?.message || e).slice(0, 160)}`)
+          if (isCookieError(0, e?.message)) cookieAuthFail = true
+          if (isNetworkError(e)) shareNetFail = true
+        }
+      }
+    } else {
+      debug.push('no-cookie:trying-proxy')
     }
 
     if (shareNetFail && debug.every(d => /failed to fetch|network|timeout|aborted|unreachable|dns|econn|enotfound|socket|connect/i.test(d))) {
@@ -422,7 +489,10 @@ export async function resolveTeraboxDirect(url, { cookie='', ndus='', signal, ti
       }
     }
 
-    const hasCookieErr = debug.some(d => /errno=(?:-6|-1|4|5|112|910000001)\b/i.test(d))
+    if (!normalizedCookie) {
+      throw new Error('Terabox NDUS/cookie missing and public proxy fallback failed. Add NDUS in Settings (device-only).')
+    }
+    const hasCookieErr = cookieAuthFail || debug.some(d => /errno=(?:-6|-1|4|5|112|910000001)\b/i.test(d))
     if (hasCookieErr) throw new Error(`Terabox cookie/auth failed. Update NDUS in Settings. ${debug.join(' | ').slice(0,260)}`)
     const hasParamErr = debug.some(d => /errno=2\b/i.test(d))
     if (hasParamErr) throw new Error(`Terabox resolve failed (errno=2). Cookie may be invalid, or request params blocked on this device. Re-copy full browser cookie/NDUS and retry. ${debug.join(' | ').slice(0,260)}`)

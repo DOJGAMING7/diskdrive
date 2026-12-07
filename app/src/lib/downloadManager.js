@@ -50,9 +50,18 @@ function normalizeUrlList(job) {
 function isTeraboxHost(url='') {
   try { const h = new URL(url).hostname.toLowerCase(); return h.includes('terabox') || h.includes('1024tera') || h.includes('teraboxapp') || h.includes('4funbox') || h.includes('mirrobox') || h.includes('nephobox') || h.includes('momerybox') || h.includes('tibibox') } catch { return false }
 }
+function isDiskwalaHost(url='') {
+  try { const h = new URL(url).hostname.toLowerCase(); return h.includes('diskwala') } catch { return false }
+}
 function dlHeaderVariants(job, targetUrl='') {
-  const ua = 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
+  const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
   const ref = job.sourceUrl || targetUrl || job.directUrl || job.downloadUrl || job.src || ''
+  if (job.provider === 'DISKWALA' || isDiskwalaHost(ref)) {
+    return [
+      { name: 'diskwala-ref', headers: { 'Accept': '*/*', 'User-Agent': ua, 'Referer': 'https://www.diskwala.com/', 'Origin': 'https://www.diskwala.com' } },
+      { name: 'no-ref', headers: { 'Accept': '*/*', 'User-Agent': ua } },
+    ]
+  }
   const shareOrigin = (() => { try { return new URL(ref).origin + '/' } catch { return 'https://www.terabox.com/' } })()
   const base = { 'Accept': '*/*', 'User-Agent': ua }
   const variants = [

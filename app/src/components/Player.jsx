@@ -4,6 +4,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import { fmtTime } from '../lib/store.js'
 
 import { resolveTeraboxLink } from '../lib/terabox.js'
+import { isDiskwalaUrl, resolveDiskwalaLink } from '../lib/diskwala.js'
 
 const isLocalMediaSrc = (src='') => /^(capacitor:|file:|blob:|data:|content:)/i.test(String(src || '')) || String(src || '').includes('/_capacitor_file_/')
 const PLAYCACHE_DIR = 'playcache'
@@ -176,13 +177,16 @@ export default function Player({ item, queue=[], onClose, onProgress, onSelect, 
       const canFallback = !useFallback && currentItem.src && currentItem.directUrl && currentItem.src !== currentItem.directUrl
       if (canFallback) { setErr('Trying alternate stream source…'); setUseFallback(true); return }
 
+      const isDiskwala = currentItem.provider === 'DISKWALA' || isDiskwalaUrl(currentItem.sourceUrl)
       const localLike = isLocalMediaSrc(currentChosen)
-      if (!localLike && currentItem.sourceUrl && teraboxCookie && resolveAttempts.current < 2) {
+      if (!localLike && currentItem.sourceUrl && (isDiskwala || teraboxCookie) && resolveAttempts.current < 2) {
         resolveAttempts.current += 1
         try {
           setErr('Re-resolving link on device…')
           setLoading(true)
-          const fresh = await resolveTeraboxLink(currentItem.sourceUrl, { teraboxCookie })
+          const fresh = isDiskwala
+            ? await resolveDiskwalaLink(currentItem.sourceUrl)
+            : await resolveTeraboxLink(currentItem.sourceUrl, { teraboxCookie })
           if (stale()) return
           setLoading(false)
           const next = { ...currentItem, ...fresh }
@@ -206,11 +210,13 @@ export default function Player({ item, queue=[], onClose, onProgress, onSelect, 
           let local = null
           let lastErr = null
           try { local = await tryDownloadToCache(currentItem) } catch (e) { lastErr = e }
-          if (!local && currentItem.sourceUrl && teraboxCookie && resolveAttempts.current < 3) {
+          if (!local && currentItem.sourceUrl && (isDiskwala || teraboxCookie) && resolveAttempts.current < 3) {
             resolveAttempts.current += 1
             try {
-              setErr('Refreshing Terabox link and retrying…')
-              const fresh = await resolveTeraboxLink(currentItem.sourceUrl, { teraboxCookie })
+              setErr(`Refreshing ${isDiskwala ? 'DiskWala' : 'Terabox'} link and retrying…`)
+              const fresh = isDiskwala
+                ? await resolveDiskwalaLink(currentItem.sourceUrl)
+                : await resolveTeraboxLink(currentItem.sourceUrl, { teraboxCookie })
               if (stale()) return
               const next = { ...currentItem, ...fresh }
               local = await tryDownloadToCache(next)

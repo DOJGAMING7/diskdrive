@@ -1,6 +1,7 @@
 import React, { useRef } from 'react'
 import { importLocalFile } from '../lib/files.js'
 import { isTeraboxUrl, resolveTeraboxLink } from '../lib/terabox.js'
+import { isDiskwalaUrl, resolveDiskwalaLink } from '../lib/diskwala.js'
 import { uid } from '../lib/id.js'
 
 function extractLinks(text='') {
@@ -51,36 +52,51 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
       return showToast('No link found in your message')
     }
 
-    const jobs = links.map(url => ({ url, provider: /diskwala/i.test(url) ? 'DISKWALA' : (isTeraboxUrl(url) ? 'TERABOX' : 'UNKNOWN') }))
-    const diskwala = jobs.filter(j => j.provider === 'DISKWALA')
-    const terabox = jobs.filter(j => j.provider === 'TERABOX')
+    const jobs = links.map(url => ({
+      url,
+      provider: isDiskwalaUrl(url) ? 'DISKWALA' : (isTeraboxUrl(url) ? 'TERABOX' : 'UNKNOWN'),
+    }))
+    const filtered = jobs.filter(j => {
+      if (j.provider === 'UNKNOWN') return false
+      if (provider === 'TERABOX') return j.provider === 'TERABOX'
+      if (provider === 'DISKWALA' || homeMode === 'diskwala') return j.provider === 'DISKWALA'
+      return true
+    })
     const unknown = jobs.filter(j => j.provider === 'UNKNOWN')
 
-    if (provider === 'DISKWALA' || homeMode === 'diskwala' || (diskwala.length && !terabox.length)) return showToast('DiskWala coming soon')
-    if (!terabox.length) return showToast('Unsupported link. Terabox works now; DiskWala coming soon.')
+    if (!filtered.length) {
+      if (provider === 'DISKWALA' || homeMode === 'diskwala') return showToast('Please enter a valid DiskWala URL')
+      if (provider === 'TERABOX') return showToast('Please enter a valid Terabox URL')
+      return showToast('Unsupported link. Paste a Terabox or DiskWala URL.')
+    }
 
     resolveCancelRef.current.cancelled = false
     resolveCancelRef.current.controller?.abort?.()
     const ctrl = new AbortController()
     resolveCancelRef.current.controller = ctrl
     setBusy(true)
-    setProgress({ active:true, total: terabox.length, done:0, current: terabox.length===1 ? 'Fetching link…' : `Fetching ${terabox.length} links…`, errors: diskwala.length ? ['DiskWala links skipped (coming soon)'] : [] })
+    setProgress({ active:true, total: filtered.length, done:0, current: filtered.length===1 ? 'Fetching link…' : `Fetching ${filtered.length} links…`, errors: [] })
     const resolved = []
-    const errors = diskwala.length ? ['DiskWala links skipped (coming soon)'] : []
+    const errors = []
 
-    for (let i = 0; i < terabox.length; i++) {
+    for (let i = 0; i < filtered.length; i++) {
       if (resolveCancelRef.current.cancelled || ctrl.signal.aborted) { setBusy(false); return }
-      const job = terabox[i]
+      const job = filtered[i]
       const label = guessTitle(text, job.url) || job.url
-      setProgress(p => ({ ...p, done: i, current: terabox.length===1 ? 'Resolving Terabox link…' : `Resolving ${i + 1}/${terabox.length}: ${label.slice(0, 45)}` }))
+      const pName = job.provider === 'DISKWALA' ? 'DiskWala' : 'Terabox'
+      setProgress(p => ({ ...p, done: i, current: filtered.length===1 ? `Resolving ${pName} link…` : `Resolving ${i + 1}/${filtered.length}: ${label.slice(0, 45)}` }))
       try {
-        const media = await resolveTeraboxLink(job.url, {
-          teraboxCookie: state.settings?.teraboxCookie || '',
-          signal: ctrl.signal,
-          timeoutMs: 25000,
-        })
+        const media = job.provider === 'DISKWALA'
+          ? await resolveDiskwalaLink(job.url, { signal: ctrl.signal, timeoutMs: 15000 })
+          : await resolveTeraboxLink(job.url, {
+              teraboxCookie: state.settings?.teraboxCookie || '',
+              serverUrl: state.settings?.serverUrl || '',
+              resolverMode: state.settings?.teraboxResolverMode || 'device',
+              signal: ctrl.signal,
+              timeoutMs: 25000,
+            })
         if (resolveCancelRef.current.cancelled || ctrl.signal.aborted) { setBusy(false); return }
-        setProgress(p => ({ ...p, current: terabox.length===1 ? 'Loading file info…' : `Loading ${i + 1}/${terabox.length} info…` }))
+        setProgress(p => ({ ...p, current: filtered.length===1 ? 'Loading file info…' : `Loading ${i + 1}/${filtered.length} info…` }))
         const title = media.title || guessTitle(text, job.url) || media.name
         const item = { ...media, id: uid(), title, name: media.name || title, createdAt: Date.now() }
         resolved.push(item)
@@ -88,19 +104,19 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
         if (resolveCancelRef.current.cancelled || ctrl.signal.aborted) { setBusy(false); return }
         errors.push(`${job.url.slice(0, 50)}…: ${String(e?.message || e).slice(0, 140)}`)
       }
-      setProgress(p => ({ ...p, done: i + 1, current: terabox.length===1 ? 'Done' : `Processed ${i + 1}/${terabox.length}` }))
+      setProgress(p => ({ ...p, done: i + 1, current: filtered.length===1 ? 'Done' : `Processed ${i + 1}/${filtered.length}` }))
     }
 
     if (resolveCancelRef.current.cancelled) { setBusy(false); return }
     if (unknown.length) errors.push(`${unknown.length} unsupported link(s) skipped`)
-    setProgress({ active:false, total: terabox.length, done: terabox.length, current:'Done', errors })
+    setProgress({ active:false, total: filtered.length, done: filtered.length, current:'Done', errors })
     setBusy(false)
 
     setResolvedItems(resolved)
     if (resolved.length) {
-      showToast(resolved.length > 1 ? `${resolved.length} Terabox videos ready` : 'Terabox video ready')
+      showToast(resolved.length > 1 ? `${resolved.length} videos ready` : `${resolved[0].provider === 'DISKWALA' ? 'DiskWala' : 'Terabox'} video ready`)
     } else {
-      showToast(errors[0] || 'Could not resolve Terabox link')
+      showToast(errors[0] || 'Could not resolve link')
     }
   }
 
@@ -179,14 +195,14 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
     ) : (
       <>
         <h1>Play anything. Keep it private.</h1>
-        <p className="lead">Play local videos and Terabox links. DiskWala is coming soon.</p>
+        <p className="lead">Play local videos, Terabox, and DiskWala links.</p>
         <div className="card">
           <textarea className="input" style={{ minHeight: 96, resize: 'vertical' }} value={link} onChange={e => setLink(e.target.value)} placeholder={'Paste Terabox link(s) or message text.\nExample:\nDhurandhar 2026 Hindi\nhttps://1024terabox.com/s/...'} />
           <div className="row" style={{ marginTop: 10 }}>
             <button className="btn" onClick={onResolve} disabled={busy} style={{ minWidth: 120 }}>{busy ? 'Resolving…' : 'Add / Resolve'}</button>
             <button className="btn ghost" onClick={() => { if (busy) { cancelResolve(); return } setLink(''); setResolvedItems([]); setProgress({ active:false,total:0,done:0,current:'',errors:[] }) }}>{busy ? 'Cancel resolve' : 'Clear'}</button>
           </div>
-          <div className="small" style={{ marginTop: 10 }}>Supports multiple Terabox links in one message. Terabox resolves on-device using your private NDUS/cookie in Settings. DiskWala coming soon.</div>
+          <div className="small" style={{ marginTop: 10 }}>Supports multiple Terabox and DiskWala links in one message. Terabox uses your NDUS/cookie in Settings (with proxy fallback).</div>
           {(busy || progress.total > 0) && <div style={{ marginTop: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
               <span>{progress.current || 'Ready'}</span><span>{progress.done}/{progress.total}</span>

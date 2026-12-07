@@ -7,6 +7,7 @@ import { initNative, onAppState } from './lib/native.js'
 import { checkAndUpdateBundle, getBundleMeta, getCachedBundleUrl } from './lib/updater.js'
 import { createDownloadManager } from './lib/downloadManager.js'
 import { resolveTeraboxLink } from './lib/terabox.js'
+import { isDiskwalaUrl, resolveDiskwalaLink } from './lib/diskwala.js'
 import { withTimeout, bootStatus } from './lib/async.js'
 import { generateThumbnail, persistThumbnail, resolveThumb } from './lib/thumb.js'
 import Player from './components/Player.jsx'
@@ -88,7 +89,15 @@ export default function App() {
       resolveItem: async (job) => {
         if (!job.sourceUrl) throw new Error('No source URL to re-resolve')
         const cfg = teraboxCfg.current
-        const r = await resolveTeraboxLink(job.sourceUrl, { teraboxCookie: cfg.teraboxCookie || stateRef.current?.settings?.teraboxCookie || '' })
+        if (job.provider === 'DISKWALA' || isDiskwalaUrl(job.sourceUrl)) {
+          return resolveDiskwalaLink(job.sourceUrl)
+        }
+        const st = stateRef.current?.settings || {}
+        const r = await resolveTeraboxLink(job.sourceUrl, {
+          teraboxCookie: cfg.teraboxCookie || st.teraboxCookie || '',
+          serverUrl: st.serverUrl || '',
+          resolverMode: st.teraboxResolverMode || 'device',
+        })
         return r
       }
     })
