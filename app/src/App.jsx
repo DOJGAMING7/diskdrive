@@ -97,8 +97,9 @@ export default function App() {
         const st = stateRef.current?.settings || {}
         const r = await resolveTeraboxLink(job.sourceUrl, {
           teraboxCookie: cfg.teraboxCookie || st.teraboxCookie || '',
-          serverUrl: st.serverUrl || '',
-          resolverMode: st.teraboxResolverMode || 'device',
+          serverUrl: st.resolverUrl || st.serverUrl || '',
+          resolverKey: st.resolverKey || '',
+          resolverMode: (st.resolverUrl || st.teraboxResolverMode === 'server') ? 'server' : 'device',
         })
         return r
       }
@@ -329,7 +330,7 @@ export default function App() {
 
     <nav className="bottom-nav"><div className="nav-inner">{TABS.map(t=>{ const Icon=t.icon; return <button key={t.id} className={`navbtn ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}><Icon/><span>{t.label}</span></button> })}</div></nav>
 
-    {playerItem && <Player item={playerItem} queue={playerQueue} onClose={()=>setPlayerItem(null)} onProgress={(src,pos,dur)=>updateHistoryPos(src,pos,dur)} onSelect={(it)=>{ setPlayerItem(it); updateHistoryPos(it.src, it.position||0, it.duration||0) }} showToast={showToast} enqueueDownload={enqueueDownload} cancelDownload={cancelDownload} downloadJobs={downloadJobs} teraboxCookie={state.settings?.teraboxCookie||''} downloadDir={state.settings?.downloadDir||'Download'} />}
+    {playerItem && <Player item={playerItem} queue={playerQueue} onClose={()=>setPlayerItem(null)} onProgress={(src,pos,dur)=>updateHistoryPos(src,pos,dur)} onSelect={(it)=>{ setPlayerItem(it); updateHistoryPos(it.src, it.position||0, it.duration||0) }} showToast={showToast} enqueueDownload={enqueueDownload} cancelDownload={cancelDownload} downloadJobs={downloadJobs} teraboxCookie={state.settings?.teraboxCookie||''} resolverUrl={state.settings?.resolverUrl||state.settings?.serverUrl||''} resolverKey={state.settings?.resolverKey||''} downloadDir={state.settings?.downloadDir||'Download'} />}
     {menu && <MenuModal menu={menu} onClose={()=>setMenu(null)} />}
     {confirm && <ConfirmModal confirm={confirm} onClose={()=>setConfirm(null)} />}
     {toast && <div className="toast">{toast}</div>}

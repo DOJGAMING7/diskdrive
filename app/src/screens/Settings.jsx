@@ -9,8 +9,7 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
   const [updating, setUpdating] = useState(false)
   const [teraboxStatus, setTeraboxStatus] = useState(null)
   const [teraboxChecking, setTeraboxChecking] = useState(false)
-  const [teraboxSavedMsg, setTeraboxSavedMsg] = useState('')
-  const [showNdus, setShowNdus] = useState(false)
+  const [showResolverKey, setShowResolverKey] = useState(false)
   const [pinMode, setPinMode] = useState(null)
   const [pin, setPin] = useState('')
   const [pinErr, setPinErr] = useState('')
@@ -22,9 +21,9 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
 
   const serverUrl = state.settings?.serverUrl?.trim() || ''
   const serverLocked = !!state.settings?.serverLocked
-  const teraboxCookie = state.settings?.teraboxCookie || ''
-  const teraboxLocked = !!state.settings?.teraboxLocked
-  const teraboxLog = Array.isArray(state.settings?.teraboxLog) ? state.settings.teraboxLog : [] 
+  const resolverUrl = state.settings?.resolverUrl?.trim() || ''
+  const resolverKey = state.settings?.resolverKey || ''
+  const resolverLocked = !!state.settings?.resolverLocked
 
   const checkUiUpdate = async () => {
     if (!serverUrl) { showToast('Set server URL first'); return }
@@ -71,46 +70,21 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
     else showToast(`Update check: ${res.status}`)
   }
 
-  const pushTeraboxLog = async (entry) => {
-    const log = Array.isArray(state.settings?.teraboxLog) ? state.settings.teraboxLog : []
-    await save({ settings: { ...state.settings, teraboxLog: [{ at: Date.now(), ...entry }, ...log].slice(0, 20) } })
-  }
-
-  const saveTerabox = async () => {
-    const next = String(state.settings?.teraboxCookie || '').trim()
-    const prev = String(state.settings?.teraboxCookie || '')
-    await save({ settings: { ...state.settings, teraboxCookie: next, teraboxResolverMode: 'device', teraboxLocked: !!next } })
-    setTeraboxSavedMsg(next ? 'Saved & locked on device' : 'Cleared')
-    setTeraboxStatus(null)
-    if (next !== prev) await pushTeraboxLog({ action: next ? 'saved' : 'cleared', ok: true, msg: next ? 'NDUS saved on device' : 'NDUS cleared' })
-    showToast(next ? 'Terabox NDUS saved and locked' : 'Terabox NDUS cleared')
-  }
-
-  const clearTerabox = async () => {
-    await save({ settings: { ...state.settings, teraboxCookie: '', teraboxLocked: false } })
-    setTeraboxSavedMsg('Cleared')
-    setTeraboxStatus(null)
-    await pushTeraboxLog({ action: 'cleared', ok: true, msg: 'NDUS cleared (1-click)' })
-    showToast('Terabox NDUS cleared from device')
-  }
-
   const checkTerabox = async () => {
-    const cookie = String(state.settings?.teraboxCookie || '').trim()
-    if (!cookie) { const s={ ok:false, msg:'Add NDUS/cookie first' }; setTeraboxStatus(s); return s }
+    const base = (state.settings?.resolverUrl || state.settings?.serverUrl || '').trim().replace(/\/+$/, '')
+    if (!base) { const s={ ok:false, msg:'Set Render Resolver URL first' }; setTeraboxStatus(s); return s }
     setTeraboxChecking(true)
     setTeraboxStatus(null)
     try {
-      const { verifyTeraboxCookie } = await import('../lib/terabox.js')
-      const res = await verifyTeraboxCookie(cookie)
-      const status = { ok: !!res?.ok, msg: res?.msg || (res?.ok ? 'Cookie valid' : 'Cookie check failed') }
+      const r = await fetch(`${base}/health`, { cache: 'no-store' })
+      const data = await r.json().catch(() => null)
+      const ok = r.ok && !!data?.ok
+      const status = { ok, msg: ok ? `Backend connected (${data.service || 'terabox-resolver'})` : `Backend error (HTTP ${r.status})` }
       setTeraboxStatus(status)
-      await pushTeraboxLog({ action: 'test', ok: status.ok, msg: status.msg })
       return status
     } catch (e) {
-      const msg = String(e?.message || e)
-      const status = { ok:false, msg: msg.slice(0,180) }
+      const status = { ok:false, msg: 'Backend unreachable (Render may be waking up, retry in 10s)' }
       setTeraboxStatus(status)
-      await pushTeraboxLog({ action: 'test', ok: false, msg: msg.slice(0,180) })
       return status
     } finally {
       setTeraboxChecking(false)
@@ -125,12 +99,11 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
     catch { out.cloudflare = { ok:false, msg:'Unreachable' } }
     const tr = performance.now()
     try {
-      const cookie = String(state.settings?.teraboxCookie || '').trim()
-      if (!cookie) out.terabox = { ok:false, msg:'NDUS not set' }
+      const base = (state.settings?.resolverUrl || state.settings?.serverUrl || '').trim().replace(/\/+$/, '')
+      if (!base) out.terabox = { ok:false, msg:'Resolver URL not set' }
       else {
-        const { verifyTeraboxCookie } = await import('../lib/terabox.js')
-        const r = await verifyTeraboxCookie(cookie)
-        out.terabox = { ok: !!r?.ok, msg: `${r?.ok ? 'OK' : 'Failed'} ${Math.round(performance.now()-tr)}ms` }
+        const r = await fetch(`${base}/health`, { cache:'no-store' })
+        out.terabox = { ok: r.ok, msg: `${r.ok ? 'OK' : `HTTP ${r.status}`} ${Math.round(performance.now()-tr)}ms` }
       }
     } catch (e) { out.terabox = { ok:false, msg: `Failed ${Math.round(performance.now()-tr)}ms` } }
     const tu = performance.now()
@@ -222,22 +195,20 @@ export default function SettingsScreen({ state, save, showToast, onLock, bundleS
     </div>
 
     <div className="card">
-      <div className="section-title">Terabox (Private, on-device)</div>
-      <p className="small" style={{marginTop:0}}>Uses your Terabox NDUS/cookie on this device only to resolve direct links. It is never committed, never sent to OTA, and never included in backup export.</p>
+      <div className="section-title">Terabox Backend (Render)</div>
+      <p className="small" style={{marginTop:0}}>Terabox cookies stay on your Render backend. Set your Render service URL and resolver key here.</p>
       <div style={{display:'grid',gap:8}}>
+        <input className="input" value={resolverUrl} disabled={resolverLocked} onChange={e=>save({ settings:{ ...state.settings, resolverUrl:e.target.value, teraboxResolverMode:'server' } })} placeholder="Render URL (https://your-service.onrender.com)" autoCapitalize="off" autoCorrect="off" spellCheck="false" />
         <div style={{display:'flex',gap:8}}>
-          <input className="input" value={teraboxCookie} disabled={teraboxLocked} onChange={e=>{ setTeraboxSavedMsg(''); save({ settings:{ ...state.settings, teraboxCookie:e.target.value } }) }} placeholder="NDUS or full cookie (device-only)" type={showNdus?'text':'password'} autoCapitalize="off" autoCorrect="off" spellCheck="false" />
-          <button className="btn ghost" onClick={()=>setShowNdus(v=>!v)}>{showNdus?'Hide':'Show'}</button>
+          <input className="input" value={resolverKey} disabled={resolverLocked} onChange={e=>save({ settings:{ ...state.settings, resolverKey:e.target.value } })} placeholder="Resolver secret key" type={showResolverKey?'text':'password'} autoCapitalize="off" autoCorrect="off" spellCheck="false" />
+          <button className="btn ghost" onClick={()=>setShowResolverKey(v=>!v)}>{showResolverKey?'Hide':'Show'}</button>
         </div>
         <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-          {!teraboxLocked ? <button className="btn primary" onClick={saveTerabox}>Save & Lock</button> : <button className="btn ghost" onClick={()=>save({ settings:{ ...state.settings, teraboxLocked:false } })}>Unlock</button>}
-          <button className="btn ghost" onClick={checkTerabox} disabled={teraboxChecking}>{teraboxChecking ? 'Testing…' : 'Test resolve'}</button>
-          <button className="btn ghost" onClick={clearTerabox}>Clear (1-click)</button>
+          {!resolverLocked ? <button className="btn primary" onClick={()=>{ save({ settings:{ ...state.settings, resolverUrl: resolverUrl.trim(), teraboxResolverMode: resolverUrl.trim() ? 'server' : 'device', resolverLocked: !!resolverUrl.trim() } }); showToast('Resolver settings saved') }}>Save & Lock</button> : <button className="btn ghost" onClick={()=>save({ settings:{ ...state.settings, resolverLocked:false } })}>Unlock</button>}
+          <button className="btn ghost" onClick={checkTerabox} disabled={teraboxChecking}>{teraboxChecking ? 'Checking…' : 'Test backend'}</button>
         </div>
-        <div className="small" style={{marginTop:2}}>{teraboxLocked ? '🔒 Locked' : '🔓 Unlocked'}{teraboxSavedMsg ? ` • ${teraboxSavedMsg}` : ''}</div>
+        <div className="small" style={{marginTop:2}}>{resolverLocked ? '🔒 Locked' : '🔓 Unlocked'}</div>
         {teraboxStatus && <div className="small" style={{color:teraboxStatus.ok?'#7fdca3':'#ff9b9b'}}>{teraboxStatus.msg}</div>}
-        <div className="small" style={{opacity:.7}}>Tip: paste just the NDUS value, or a full cookie containing ndus=…</div>
-        {teraboxLog.length > 0 && <details style={{marginTop:8}}><summary className="small" style={{cursor:'pointer'}}>NDUS history ({teraboxLog.length})</summary><div style={{marginTop:6,display:'grid',gap:6}}>{teraboxLog.map((l,i)=><div key={i} className="small" style={{opacity:.85}}><span style={{color:l.ok?'#7fdca3':'#ff9b9b'}}>{l.ok?'●':'○'}</span> {new Date(l.at).toLocaleString()} • {l.action} • {String(l.msg||'').slice(0,120)}</div>)}<button className="btn ghost" onClick={()=>save({ settings:{ ...state.settings, teraboxLog: [] } })}>Clear history</button></div></details>}
       </div>
     </div>
 

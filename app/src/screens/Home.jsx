@@ -90,10 +90,11 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
           ? await resolveDiskwalaLink(job.url, { signal: ctrl.signal, timeoutMs: 15000 })
           : await resolveTeraboxLink(job.url, {
               teraboxCookie: state.settings?.teraboxCookie || '',
-              serverUrl: state.settings?.serverUrl || '',
-              resolverMode: state.settings?.teraboxResolverMode || 'device',
+              serverUrl: state.settings?.resolverUrl || state.settings?.serverUrl || '',
+              resolverKey: state.settings?.resolverKey || '',
+              resolverMode: (state.settings?.resolverUrl || state.settings?.teraboxResolverMode === 'server') ? 'server' : 'device',
               signal: ctrl.signal,
-              timeoutMs: 25000,
+              timeoutMs: 30000,
             })
         if (resolveCancelRef.current.cancelled || ctrl.signal.aborted) { setBusy(false); return }
         setProgress(p => ({ ...p, current: filtered.length===1 ? 'Loading file info…' : `Loading ${i + 1}/${filtered.length} info…` }))
@@ -202,7 +203,7 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
             <button className="btn" onClick={onResolve} disabled={busy} style={{ minWidth: 120 }}>{busy ? 'Resolving…' : 'Add / Resolve'}</button>
             <button className="btn ghost" onClick={() => { if (busy) { cancelResolve(); return } setLink(''); setResolvedItems([]); setProgress({ active:false,total:0,done:0,current:'',errors:[] }) }}>{busy ? 'Cancel resolve' : 'Clear'}</button>
           </div>
-          <div className="small" style={{ marginTop: 10 }}>Supports multiple Terabox and DiskWala links in one message. Terabox uses your NDUS/cookie in Settings (with proxy fallback).</div>
+          <div className="small" style={{ marginTop: 10 }}>Supports multiple Terabox and DiskWala links in one message. Terabox resolves via your Render backend configured in Settings.</div>
           {(busy || progress.total > 0) && <div style={{ marginTop: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--muted)', marginBottom: 6 }}>
               <span>{progress.current || 'Ready'}</span><span>{progress.done}/{progress.total}</span>

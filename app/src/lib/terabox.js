@@ -54,17 +54,13 @@ async function resolveViaServer(url, { serverUrl, resolverKey, teraboxCookie, si
   }
 }
 
-export async function resolveTeraboxLink(url, { teraboxCookie, ndus, serverUrl, resolverMode = 'device', resolverKey, signal, timeoutMs } = {}) {
+export async function resolveTeraboxLink(url, { teraboxCookie, ndus, serverUrl, resolverMode = 'device', resolverKey, signal, timeoutMs = 25000 } = {}) {
   const input = String(url || '').trim()
   if (!isTeraboxUrl(input)) throw new Error('Not a valid Terabox link.')
 
   const cookie = normalizeTeraboxCookie(teraboxCookie || ndus)
-  if (resolverMode === 'server' && serverUrl) {
-    try {
-      return await resolveViaServer(input, { serverUrl, resolverKey, teraboxCookie: cookie, signal, timeoutMs })
-    } catch {
-      // Fall back to on-device resolution if configured server is unreachable
-    }
+  if ((resolverMode === 'server' || serverUrl) && serverUrl) {
+    return await resolveViaServer(input, { serverUrl, resolverKey, teraboxCookie: cookie, signal, timeoutMs })
   }
   return resolveTeraboxDirect(input, { cookie, signal, timeoutMs })
 }
