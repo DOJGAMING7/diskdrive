@@ -53,7 +53,7 @@ function isTeraboxHost(url='') {
 function isDiskwalaHost(url='') {
   try { const h = new URL(url).hostname.toLowerCase(); return h.includes('diskwala') } catch { return false }
 }
-function dlHeaderVariants(job, targetUrl='') {
+function dlHeaderVariants(job, targetUrl='', getTeraboxCookie) {
   const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
   const ref = job.sourceUrl || targetUrl || job.directUrl || job.downloadUrl || job.src || ''
   if (job.provider === 'DISKWALA' || isDiskwalaHost(ref)) {
@@ -135,7 +135,7 @@ export function createDownloadManager({ onUpdate, onComplete, resolveItem, getTe
         const destDir = await resolveSaveDir(job.dirName || 'Download', job.storageMode || 'inapp')
         const dest = `${destDir.path}/${name}`
         const tryNative = async (dlUrl) => {
-          const variants = dlHeaderVariants(job, dlUrl)
+          const variants = dlHeaderVariants(job, dlUrl, getTeraboxCookie)
           let lastErr
           for (const vopt of variants) {
             if (job.status === 'cancelled') throw new DOMException('Aborted', 'AbortError')
@@ -235,7 +235,7 @@ export function createDownloadManager({ onUpdate, onComplete, resolveItem, getTe
         } catch { job.srcLocal = job.srcLocal || job.src }
       } else {
         const doWeb = async (dlUrl) => {
-          const variants = dlHeaderVariants(job, dlUrl)
+          const variants = dlHeaderVariants(job, dlUrl, getTeraboxCookie)
           let lastErr
           for (const vopt of variants) {
             try {
