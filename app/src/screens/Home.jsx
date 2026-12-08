@@ -215,28 +215,36 @@ export default function Home({ state, save, showToast, openPlayer, setTab, addDo
       </>
     )}
 
-    {resolvedItems.length > 0 && <div className="card">
-      <div className="section-title">{resolvedItems.length > 1 ? `Playlist ready (${resolvedItems.length})` : 'File ready'}</div>
-      <p className="small" style={{marginTop:0}}>{resolvedItems.length > 1 ? 'Play all in DiskDrive player, or download files one by one.' : 'Choose how you want to open or download this file.'}</p>
-      <div className="row" style={{marginBottom:12}}>
-        {resolvedItems.length > 1 ? <button className="btn" onClick={()=>openPlayer(resolvedItems[0], resolvedItems)}>Play playlist</button> : <button className="btn" onClick={()=>openPlayer(resolvedItems[0], resolvedItems)}>View in player</button>}
-        {resolvedItems.length === 1 && <button className="btn ghost" onClick={()=>window.open(resolvedItems[0].directUrl || resolvedItems[0].src, '_blank', 'noopener,noreferrer')}>Open in other player</button>}
-        {resolvedItems.length === 1 ? <button className="btn ghost" onClick={()=>downloadOne(resolvedItems[0])}>Download</button> : <button className="btn ghost" onClick={downloadAll}>Download all (single files)</button>}
+    {resolvedItems.length > 0 && (() => {
+      const playable = resolvedItems.filter(it => !it.metadataOnly && (it.directUrl || it.src))
+      const first = resolvedItems[0]
+      const openExternal = (it) => window.open(it.externalUrl || it.sourceUrl || it.directUrl || it.src, '_blank', 'noopener,noreferrer')
+      return <div className="card">
+        <div className="section-title">{resolvedItems.length > 1 ? `Playlist ready (${resolvedItems.length})` : 'File ready'}</div>
+        <p className="small" style={{marginTop:0}}>{playable.length > 1 ? 'Play all in DiskDrive player, or download files one by one.' : (first?.metadataOnly ? (first.note || 'Metadata loaded. Open in DiskWala app to play.') : 'Choose how you want to open or download this file.')}</p>
+        <div className="row" style={{marginBottom:12}}>
+          {playable.length > 1 ? <button className="btn" onClick={()=>openPlayer(playable[0], playable)}>Play playlist</button>
+            : playable.length === 1 ? <button className="btn" onClick={()=>openPlayer(playable[0], playable)}>View in player</button>
+            : <button className="btn" onClick={()=>openExternal(first)}>Open in DiskWala</button>}
+          {resolvedItems.length === 1 && playable.length === 1 && <button className="btn ghost" onClick={()=>window.open(first.directUrl || first.src, '_blank', 'noopener,noreferrer')}>Open in other player</button>}
+          {playable.length === 1 ? <button className="btn ghost" onClick={()=>downloadOne(playable[0])}>Download</button> : playable.length > 1 ? <button className="btn ghost" onClick={downloadAll}>Download all (single files)</button> : null}
+        </div>
+        <div className="list">
+          {resolvedItems.map((item, i) => <div className="item" key={item.id || i}>
+            <div className="thumb" style={{width:88,height:52,borderRadius:10,overflow:'hidden',background:'#111',flex:'0 0 auto',display:'grid',placeItems:'center'}}>{item.thumb && !String(item.thumb).startsWith('blob:') ? <img src={item.thumb} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}}/> : <span style={{fontSize:11,color:'#777'}}>VID</span>}</div>
+            <div className="meta">
+              <div className="title" style={{whiteSpace:'normal'}}>{item.title || item.name}</div>
+              <div className="sub">{[item.sizeHuman, item.date, item.uploader, item.metadataOnly ? 'DiskWala App' : ''].filter(Boolean).join(' • ') || item.provider || 'Terabox'}</div>
+            </div>
+            {resolvedItems.length > 1 && <div className="row" style={{gap:8}}>
+              {item.metadataOnly || !(item.directUrl || item.src)
+                ? <button className="btn ghost" onClick={()=>openExternal(item)}>Open</button>
+                : <><button className="btn ghost" onClick={()=>openPlayer(item, playable)}>Play</button><button className="btn ghost" onClick={()=>downloadOne(item)}>Download</button></>}
+            </div>}
+          </div>)}
+        </div>
       </div>
-      <div className="list">
-        {resolvedItems.map((item, i) => <div className="item" key={item.id || i}>
-          <div className="thumb" style={{width:88,height:52,borderRadius:10,overflow:'hidden',background:'#111',flex:'0 0 auto',display:'grid',placeItems:'center'}}>{item.thumb && !String(item.thumb).startsWith('blob:') ? <img src={item.thumb} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}}/> : <span style={{fontSize:11,color:'#777'}}>VID</span>}</div>
-          <div className="meta">
-            <div className="title" style={{whiteSpace:'normal'}}>{item.title || item.name}</div>
-            <div className="sub">{[item.sizeHuman, item.date, item.uploader].filter(Boolean).join(' • ') || item.provider || 'Terabox'}</div>
-          </div>
-          {resolvedItems.length > 1 && <div className="row" style={{gap:8}}>
-            <button className="btn ghost" onClick={()=>openPlayer(item, resolvedItems)}>Play</button>
-            <button className="btn ghost" onClick={()=>downloadOne(item)}>Download</button>
-          </div>}
-        </div>)}
-      </div>
-    </div>}
+    })()}
 
     <div className="card dw-local-card">
       <div className="section-title">{diskwala ? 'Your downloads' : 'Local video'}</div>

@@ -44,131 +44,6 @@ describe('DiskWala helpers', () => {
     expect(extractDiskwalaLinks('Watch https://diskwala.com/app/6789abcd now!')).toEqual(['https://diskwala.com/app/6789abcd'])
   })
 
-  it('rejects metadata-only temp_info payload with attestation reason when fallback is down (real shape)', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        fileInfo: {
-          _id: '6789abcd',
-          name: 'd*m*-v*d*o.mp4',
-          size: 2097152,
-          type: 'video/mp4',
-          extension: 'mp4',
-        },
-        uploader: { _id: 'u1', name: 'someone' },
-      }),
-    }).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        share_id: '6789abcd',
-        title: 's*m*-v*d*o.mp4',
-        size: 2097152,
-        size_human: '2.00 MB',
-        mime: 'video/mp4',
-        extension: 'mp4',
-        thumbnail: '',
-        uploader: { id: 'u1', name: 'someone', avatar: '' },
-        stream_url: null,
-        download_url: null,
-        session_active: true,
-      }),
-    }).mockResolvedValueOnce({
-      ok: false,
-      status: 530,
-      text: async () => JSON.stringify({ title: 'Error 1016: Origin DNS error' }),
-    })
-    await expect(resolveDiskwalaLink('https://www.diskwala.com/app/6789abcd', { fallbackPollIntervalMs: 10 })).rejects.toThrow(/metadata only.*resolver metadata: title=s\*m\*-v\*d\*o\.mp4.*Telegram bot/is)
-    expect(fetchMock).toHaveBeenCalledTimes(3)
-  })
-
-  it('resolves via videodownloader API when its stream_url is unlocked', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        fileInfo: { _id: '6789abcd', name: 'd*m*-v*d*o.mp4', size: 2097152, type: 'video/mp4', extension: 'mp4' },
-        uploader: { _id: 'u1', name: 'someone' },
-      }),
-    }).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        share_id: '6789abcd',
-        title: 'unlocked-video.mp4',
-        size: 5242880,
-        size_human: '5.00 MB',
-        mime: 'video/mp4',
-        extension: 'mp4',
-        thumbnail: 'https://cdn.example.com/vd-thumb.jpg',
-        uploader: { id: 'u1', name: 'vd-uploader', avatar: '' },
-        stream_url: 'https://cdn.example.com/unlocked-video.mp4',
-        download_url: null,
-        session_active: true,
-      }),
-    })
-    const res = await resolveDiskwalaLink('https://www.diskwala.com/app/6789abcd', { fallbackPollIntervalMs: 10 })
-    expect(res.src).toBe('https://cdn.example.com/unlocked-video.mp4')
-    expect(res.downloadUrl).toBe('https://cdn.example.com/unlocked-video.mp4')
-    expect(res.name).toBe('unlocked-video.mp4')
-    expect(res.sizeHuman).toBe('5.00 MB')
-    expect(res.thumb).toBe('https://cdn.example.com/vd-thumb.jpg')
-    expect(res.uploader).toBe('vd-uploader')
-    expect(res.note).toMatch(/videodownloader/)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('resolves via diskwaala fallback polling (processing -> completed)', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        fileInfo: { _id: '6789abcd', name: 'd*m*-v*d*o.mp4', size: 2097152, type: 'video/mp4', extension: 'mp4' },
-        uploader: { _id: 'u1', name: 'someone' },
-      }),
-    }).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        share_id: '6789abcd', title: 's*m*-v*d*o.mp4', size: 2097152, size_human: '2.00 MB',
-        mime: 'video/mp4', extension: 'mp4', thumbnail: '', uploader: { id: 'u1', name: 'someone', avatar: '' },
-        stream_url: null, download_url: null, session_active: true,
-      }),
-    }).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({ status: 'processing', message: 'Working...' }),
-    }).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        status: 'completed',
-        data: {
-          id: '6789abcd',
-          name: 'real-video.mp4',
-          size: 4194304,
-          thumb: 'https://cdn.example.com/thumb.jpg',
-          stream_url: 'https://cdn.example.com/real-video.mp4',
-          download_url: 'https://cdn.example.com/real-video.mp4?dl=1',
-        },
-      }),
-    })
-    const res = await resolveDiskwalaLink('https://www.diskwala.com/app/6789abcd', { fallbackPollIntervalMs: 10 })
-    expect(res.provider).toBe('DISKWALA')
-    expect(res.src).toBe('https://cdn.example.com/real-video.mp4')
-    expect(res.downloadUrl).toBe('https://cdn.example.com/real-video.mp4?dl=1')
-    expect(res.name).toBe('real-video.mp4')
-    expect(res.sizeHuman).toBe('4.00 MB')
-    expect(res.thumb).toBe('https://cdn.example.com/thumb.jpg')
-    expect(res.uploader).toBe('someone')
-    expect(res.note).toMatch(/diskwaala\.com fallback/)
-    expect(fetchMock).toHaveBeenCalledTimes(4)
-  })
-
   it('resolves defensively if a future temp_info payload carries a url', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
       ok: true,
@@ -239,6 +114,33 @@ describe('DiskWala helpers', () => {
     const res = await resolveDiskwalaLink('https://www.diskwala.com/app/6789abcd', { serverUrl: 'https://resolver.example.com', resolverKey: 'test-key' })
     expect(res.src).toBe('https://cdn.diskwala.com/demo-video.mp4')
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns metadata-only item when DiskWala temp_info has no stream URL', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        fileInfo: {
+          _id: '6a3dfa6769eabf8720f71ac5',
+          extension: 'mp4',
+          name: 'Dis*W***_sample',
+          size: 144231972,
+          type: 'video/mp4',
+        },
+        uploader: {
+          name: 'Creator',
+          p_p: 'https://tn1.diskwala.com/avatar.jpeg',
+        },
+      }),
+    })
+    const res = await resolveDiskwalaLink('https://www.diskwala.com/app/6a3dfa6769eabf8720f71ac5')
+    expect(res.provider).toBe('DISKWALA')
+    expect(res.metadataOnly).toBe(true)
+    expect(res.name).toBe('Dis*W***_sample.mp4')
+    expect(res.uploader).toBe('Creator')
+    expect(res.thumb).toBe('https://tn1.diskwala.com/avatar.jpeg')
+    expect(res.externalUrl).toBe('https://www.diskwala.com/app/6a3dfa6769eabf8720f71ac5')
   })
 
   it('throws clear error when DiskWala returns File Not Found', async () => {
